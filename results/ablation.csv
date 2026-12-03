@@ -1,0 +1,6 @@
+feature set,CV ROC-AUC (LogReg)
+Utilization only,0.6893410424672697
+Credit-history features,0.6935865147228416
+Demographics only,0.497805786980239
+Transaction behaviour only,0.4911489066577369
+All features,0.689773028996672

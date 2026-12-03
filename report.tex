@@ -1,0 +1,246 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage{hanging}
+\usepackage{setspace}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+\setcounter{secnumdepth}{3}
+
+\title{Predicting Credit Card Default with Logistic Regression, Random Forest, Gradient Boosting, and a Neural Network}
+\author{YOUR NAME\\Course: ITCS XXXX}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+\clearpage
+\setcounter{page}{1}
+
+\section{Introduction}
+Credit-card issuers must decide whom to approve and how much risk to accept. Approving a customer who later defaults causes a direct financial loss, while rejecting a reliable customer loses revenue. Machine learning can rank customers by default risk using demographics, credit history, and transaction behaviour.
+
+This project builds and compares several classifiers on a Kaggle credit-card customer dataset (10,000 customers, 22 predictors) to predict the binary target \texttt{Defaulted}. The goals are to (1) explore and clean the data, (2) compare at least two ML algorithms with a clear rationale, (3) evaluate them with metrics suited to an imbalanced problem, and (4) analyse whether the models behave as expected and how they could be improved.
+
+Credit risk with class imbalance has been studied with logistic regression, SVMs, tree ensembles, and deep networks, and results often show that simple models stay competitive on tabular data (Hosmer et al.; Breiman). This project follows that line, adding a cost-sensitive analysis, because the cost of a missed defaulter is typically higher than the cost of a rejected good customer (Elkan).
+
+\section{Data}
+\subsection{Description}
+\begin{table}[ht]
+\centering
+\caption{Dataset properties}
+\begin{tabular}{ll}
+\toprule
+Property & Value \\
+\midrule
+Source & Kaggle, \emph{Credit Card Dataset} (YOUR DATASET URL, AUTHOR, YEAR) \\
+Samples & 10,000 customers \\
+Features & 22 (18 numeric, 4 categorical) after dropping \texttt{Customer\_ID} \\
+Target & \texttt{Defaulted} (1 = default): 3,451 defaults (34.5\%), 6,549 non-defaults \\
+Missing values & none \\
+Duplicate rows / IDs & none \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Feature groups: \textbf{demographics} (Age, Gender, Marital\_Status, Education\_Level, Employment\_Status, Annual\_Income); \textbf{credit history} (Credit\_Score, Number\_of\_Credit\_Lines, Credit\_Utilization\_Ratio, Debt\_To\_Income\_Ratio, Number\_of\_Late\_Payments, Tenure\_in\_Years); \textbf{transaction behaviour} (Total\_Transactions\_Last\_Year, Total\_Spend\_Last\_Year, Total\_Transactions, Avg/Max/Min\_Transaction\_Amount, Fraud\_Transactions, Unique\_Merchant\_Categories, Unique\_Transaction\_Cities); and \textbf{value} (CLV).
+
+\subsection{Exploratory analysis}
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/01_target_distribution.png}\caption{Target distribution}\end{figure}
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/02_numeric_distributions.png}\caption{Numeric feature distributions}\end{figure}
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/03_categorical_default_rate.png}\caption{Categorical default rates}\end{figure}
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/04_top_features_boxplots.png}\caption{Top feature boxplots}\end{figure}
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/05_utilization_vs_default.png}\caption{Utilization versus default}\end{figure}
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/06_correlation_heatmap.png}\caption{Correlation heatmap}\end{figure}
+
+\begin{itemize}
+\item \textbf{Class balance (Fig. 01).} About 35\% of customers default, so a model that always predicts "no default" reaches 65.5\% accuracy.
+\item \textbf{Distributions (Fig. 02).} Most numeric features are roughly uniform or bell-shaped. Spend and transaction-amount variables are right-skewed.
+\item \textbf{Categorical features (Fig. 03).} Default rates are almost identical across gender, marital status, education, and employment status.
+\item \textbf{Feature vs. target (Fig. 04, Mann-Whitney tests).} \texttt{Credit\_Utilization\_Ratio} stands out: the mean is 0.62 for defaulters vs. 0.44 for non-defaulters ($p<10^{-190}$). \texttt{Number\_of\_Late\_Payments} (0.96 vs. 1.09 mean, $p<10^{-4}$) and \texttt{Credit\_Score} (649.8 vs. 646.6, $p<10^{-3}$) differ significantly but modestly.
+\item \textbf{Utilization (Fig. 05).} Default rate rises steadily with utilization, from about 18\% in the lowest quintile to about 54\% in the highest.
+\item \textbf{Correlations (Fig. 06).} Features are nearly uncorrelated with each other. Only utilization has a notable correlation with the target ($r\approx0.30$).
+\item \textbf{Quality checks.} No logically impossible values. However, \textbf{2,286 customers have \texttt{Tenure\_in\_Years} greater than \texttt{Age - 18}}, which is implausible and suggests simulated data.
+\end{itemize}
+
+\subsection{Preprocessing}
+\begin{table}[ht]
+\centering
+\caption{Preprocessing decisions}
+\begin{tabular}{p{3cm}p{3cm}p{7cm}}
+\toprule
+Step & Decision & Reason \\
+\midrule
+Drop \texttt{Customer\_ID} & Yes & Identifier with no predictive meaning \\
+Missing values & None present; median / most-frequent imputer & Makes the pipeline safe for new data \\
+Categorical encoding & One-hot (binary features as a single column) & No natural order; at most 4 levels \\
+Scaling & \texttt{StandardScaler} on numeric features & Needed for logistic regression and the MLP; harmless for trees \\
+Outliers & Kept & Extreme values are plausible; tree models are robust \\
+Feature engineering & 5 ratio features tested & Did not improve results, so final models use raw features \\
+Split & Stratified 80/20 train/test, then 5-fold stratified CV & Preserves class rate; test set untouched \\
+Leakage control & Transformers inside a scikit-learn pipeline & Fit on training folds only \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Methods}
+All models were implemented with scikit-learn (Pedregosa et al.).
+
+\begin{enumerate}
+\item \textbf{Dummy classifier (prior).} A sanity-check floor (ROC-AUC = 0.5).
+\item \textbf{Logistic Regression.} The standard credit-scoring baseline. It models $P(\text{default})=1/(1+e^{-(\beta_0+\sum\beta_i x_i)})$ and is fit by maximum likelihood with L2 regularization.
+\item \textbf{Random Forest.} An ensemble of decision trees trained on bootstrap samples with random feature subsets.
+\item \textbf{Histogram Gradient Boosting.} Trees are added sequentially, each fitting the errors of the ensemble so far.
+\item \textbf{Multi-layer perceptron (MLP).} A feed-forward network (ReLU hidden layers, early stopping, Adam).
+\end{enumerate}
+
+\textbf{Class imbalance.} Handled by \texttt{class\_weight="balanced"} (LR, RF, GB), decision-threshold tuning, and cost-sensitive analysis. The MLP has no class-weight option.
+
+\textbf{Hyper-parameter tuning.} Randomised search with 3-fold CV optimising ROC-AUC.
+
+\textbf{Metrics.} ROC-AUC and PR-AUC, plus accuracy, precision, recall, F1 at a threshold, and Brier score.
+
+\section{Results}
+\subsection{Cross-validation with default settings}
+\begin{table}[ht]
+\centering
+\caption{Cross-validation results with default model settings}
+\begin{tabular}{llrrrrrr}
+\toprule
+Model & Weights & ROC-AUC & PR-AUC & Accuracy & Precision & Recall & F1 \\
+\midrule
+Dummy & none & 0.500 & 0.345 & 0.655 & 0.000 & 0.000 & 0.000 \\
+Logistic Regression & none & 0.690 & 0.507 & 0.675 & 0.547 & 0.335 & 0.416 \\
+Random Forest & none & 0.684 & 0.493 & 0.663 & 0.528 & 0.228 & 0.318 \\
+Gradient Boosting & none & 0.668 & 0.477 & 0.658 & 0.508 & 0.308 & 0.383 \\
+MLP & none & 0.683 & 0.495 & 0.668 & 0.538 & 0.291 & 0.376 \\
+Logistic Regression & balanced & 0.690 & 0.507 & 0.640 & 0.485 & 0.657 & 0.558 \\
+Random Forest & balanced & 0.685 & 0.492 & 0.641 & 0.485 & 0.630 & 0.548 \\
+Gradient Boosting & balanced & 0.667 & 0.483 & 0.635 & 0.477 & 0.588 & 0.527 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/07_cv_auc_boxplot.png}\caption{Cross-validation ROC-AUC boxplots}\end{figure}
+
+Fold-to-fold standard deviation of ROC-AUC is about 0.01, so differences smaller than about 0.01 between models are not meaningful.
+
+\subsection{Feature engineering and ablation}
+Adding the five engineered features changed CV ROC-AUC by less than 0.001 for LR (0.6898 $\rightarrow$ 0.6896) and RF (0.6846 $\rightarrow$ 0.6839) and lowered it for Gradient Boosting (0.667 $\rightarrow$ 0.660).
+
+\begin{table}[ht]
+\centering
+\caption{Logistic-regression ablation with 5-fold CV ROC-AUC}
+\begin{tabular}{lr}
+\toprule
+Feature set & ROC-AUC \\
+\midrule
+Utilization only & 0.689 \\
+Credit-history features (5) & 0.694 \\
+Demographics only & 0.498 \\
+Transaction behaviour only & 0.491 \\
+All features & 0.690 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Tuned models on the held-out test set}
+\begin{table}[ht]
+\centering
+\caption{Tuned held-out test-set results at threshold 0.5}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Model & Best CV AUC & Test ROC-AUC & Test PR-AUC & Accuracy & Precision & Recall & F1 & Brier \\
+\midrule
+Dummy & 0.500 & 0.500 & 0.345 & 0.655 & 0.000 & 0.000 & 0.000 & 0.226 \\
+Logistic Regression & 0.690 & 0.657 & 0.481 & 0.613 & 0.454 & 0.614 & 0.522 & 0.231 \\
+Random Forest & 0.695 & 0.662 & 0.487 & 0.567 & 0.424 & 0.710 & 0.531 & 0.232 \\
+Gradient Boosting & 0.694 & \textbf{0.663} & 0.486 & 0.586 & 0.435 & 0.670 & 0.527 & 0.231 \\
+MLP & 0.681 & 0.649 & 0.454 & 0.651 & 0.491 & 0.335 & 0.398 & 0.215 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/08_roc_pr_curves.png}\caption{ROC and precision--recall curves}\end{figure}
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/09_confusion_matrices_t05.png}\caption{Confusion matrices at threshold 0.5}\end{figure}
+
+\subsection{Threshold tuning}
+\begin{table}[ht]
+\centering
+\caption{F1-optimal threshold test results}
+\begin{tabular}{lrrrrr}
+\toprule
+Model & Threshold & Precision & Recall & F1 & Accuracy \\
+\midrule
+Logistic Regression & 0.43 & 0.415 & 0.764 & 0.538 & 0.548 \\
+Random Forest & 0.45 & 0.424 & 0.755 & 0.543 & 0.562 \\
+Gradient Boosting & 0.43 & 0.419 & 0.772 & 0.544 & 0.553 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Cost-sensitive analysis}
+\begin{table}[ht]
+\centering
+\caption{Cost-sensitive test-set analysis}
+\begin{tabular}{lrrrr}
+\toprule
+FN:FP cost & Best trivial policy & Logistic Regression & Random Forest & Gradient Boosting \\
+\midrule
+1:1 & 690 & 677 & 670 & 667 \\
+2:1 & 1,310 & 1,065 & 1,046 & 1,052 \\
+5:1 & 1,310 & 1,282 & 1,292 & 1,317 \\
+10:1 & 1,310 & 1,306 & 1,311 & 1,309 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/10_cost_analysis.png}\caption{Cost analysis across false-negative/false-positive cost ratios}\end{figure}
+
+\subsection{Interpretation}
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/11_lr_coefficients.png}\caption{Logistic-regression coefficients}\end{figure}
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/12_permutation_importance.png}\caption{Permutation importance}\end{figure}
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/13_partial_dependence_utilization.png}\caption{Partial dependence on utilization}\end{figure}
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/14_calibration.png}\caption{Calibration analysis}\end{figure}
+\begin{figure}[ht]\centering\includegraphics[width=.8\textwidth]{figures/15_learning_curve.png}\caption{Learning curve}\end{figure}
+
+\section{Conclusions}
+I built a complete pipeline for credit-card default prediction on 10,000 customers and compared four learners plus a baseline. Credit utilization is by far the dominant predictor; late payments add a little; demographic and transaction features add nothing detectable. All learners reach a similar test ROC-AUC of about 0.65--0.66, so a regularized logistic regression is the preferred model for its simplicity and interpretability. Class weighting and threshold tuning raise recall to about 0.76--0.77, and the cost analysis shows the models help mainly when a missed default is not much more expensive than a wrongful rejection.
+
+\section{Acknowledgement}
+I used the Kaggle Credit Card Dataset by YOUR DATASET AUTHOR. The scikit-learn, pandas, NumPy, Matplotlib, and Seaborn libraries were used for modelling and plotting. I used an AI assistant (Claude, Anthropic) to help draft the Jupyter notebook pipeline, outline the report, and suggest analyses, and GitHub Copilot to create repository files. I reviewed, ran, and verified all code and results and wrote the final interpretation myself.
+
+\section{Source Code}
+GitHub: https://github.com/YOUR-USERNAME/YOUR-REPO (make sure the repository is public)
+
+\section{References}
+\begin{hangparas}{0.5in}{1}
+\noindent Breiman, Leo. "Random Forests." \emph{Machine Learning}, vol. 45, no. 1, 2001, pp. 5--32.
+
+\noindent Elkan, Charles. "The Foundations of Cost-Sensitive Learning." \emph{Proceedings of the 17th International Joint Conference on Artificial Intelligence}, vol. 2, Morgan Kaufmann, 2001, pp. 973--978.
+
+\noindent Friedman, Jerome H. "Greedy Function Approximation: A Gradient Boosting Machine." \emph{The Annals of Statistics}, vol. 29, no. 5, 2001, pp. 1189--1232.
+
+\noindent Harris, Charles R., et al. "Array Programming with NumPy." \emph{Nature}, vol. 585, 2020, pp. 357--362.
+
+\noindent Hosmer, David W., et al. \emph{Applied Logistic Regression}. 3rd ed., Wiley, 2013.
+
+\noindent Hunter, John D. "Matplotlib: A 2D Graphics Environment." \emph{Computing in Science \& Engineering}, vol. 9, no. 3, 2007, pp. 90--95.
+
+\noindent McKinney, Wes. "Data Structures for Statistical Computing in Python." \emph{Proceedings of the 9th Python in Science Conference}, 2010, pp. 56--61.
+
+\noindent Pedregosa, Fabian, et al. "Scikit-learn: Machine Learning in Python." \emph{Journal of Machine Learning Research}, vol. 12, 2011, pp. 2825--2830.
+
+\noindent Saito, Takaya, and Marc Rehmsmeier. "The Precision-Recall Plot Is More Informative than the ROC Plot When Evaluating Binary Classifiers on Imbalanced Datasets." \emph{PLOS ONE}, vol. 10, no. 3, 2015, e0118432.
+
+\noindent Waskom, Michael L. "seaborn: Statistical Data Visualization." \emph{Journal of Open Source Software}, vol. 6, no. 60, 2021, p. 3021.
+
+\noindent YOUR DATASET AUTHOR. \emph{Credit Card Dataset}. Kaggle, YEAR, YOUR DATASET URL. Accessed DATE.
+\end{hangparas}
+
+\end{document}

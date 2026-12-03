@@ -1,0 +1,7 @@
+{
+  "n_samples": 10000,
+  "n_features": 22,
+  "default_rate": 0.3451,
+  "best_model_test_auc": 0.6637039495519417,
+  "best_model": "Gradient Boosting"
+}

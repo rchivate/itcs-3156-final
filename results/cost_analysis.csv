@@ -1,0 +1,13 @@
+model,FN:FP cost,threshold,test_total_cost,test_cost_at_0.5
+Logistic Regression,1:1,0.61,677,775
+Logistic Regression,2:1,0.46,1065,1041
+Logistic Regression,5:1,0.34,1282,1839
+Logistic Regression,10:1,0.29000000000000004,1306,3169
+Random Forest,1:1,0.62,662,865
+Random Forest,2:1,0.44,1057,1066
+Random Forest,5:1,0.32,1377,1669
+Random Forest,10:1,0.22,1316,2674
+Gradient Boosting,1:1,0.66,656,828
+Gradient Boosting,2:1,0.48000000000000004,1059,1054
+Gradient Boosting,5:1,0.30000000000000004,1330,1732
+Gradient Boosting,10:1,0.13,1312,2862
